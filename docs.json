@@ -4837,6 +4837,7 @@
                     "root": "development/deploy/self-hosting",
                     "pages": [
                       "development/deploy/self-hosting",
+                      "development/deploy/share-remote-access",
                       {
                         "group": "Server API",
                         "pages": [

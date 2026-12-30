@@ -1,0 +1,51 @@
+---
+title: "Remote Access in ComfyUI: Share Outside Your Network"
+sidebarTitle: "Remote access"
+description: "Let people outside your network use ComfyUI on your computer with SSH, a VPN, a password proxy, a tunnel or an email invite, and what to lock down first."
+icon: "share-nodes"
+---
+
+ComfyUI serves its interface at `http://127.0.0.1:8188`, which only your own computer can open. To let a colleague on another network use it, something has to carry their browser's requests to that address. This page lists common ways to do that without moving ComfyUI to a server.
+
+The examples use port `8188`, the default for a manual install. Comfy Desktop builds can use another port (Legacy Desktop used `8000`), and a running build shows its port on its **Overview** tab. Use the port your ComfyUI runs on.
+
+<Warning>
+  ComfyUI has no sign-in of its own. Anyone who can open your ComfyUI can run Workflows on your GPU, upload files, see your outputs, and use ComfyUI Manager. Share it only with people you trust, prefer an option that limits who can open it, and stop sharing when you are done.
+</Warning>
+
+## Before you share
+
+- **Block Node pack installs.** ComfyUI Manager tightens its install rules when ComfyUI starts with `--listen` (see [Control what ComfyUI Manager installs](/installation/desktop/usage/build-startup-arguments#control-what-comfyui-manager-installs)). Every option on this page connects to `127.0.0.1` on your computer, so ComfyUI runs without `--listen` and Manager treats a remote visitor the same as you. Node packs run code on your computer. While you share, set **Manager security level** to **Strict** in Comfy Desktop, or set `security_level = strong` in ComfyUI-Manager's `config.ini` for a manual install (see [Security levels](/manager/configuration#security-levels)).
+- **`--multi-user` is not a sign-in.** It turns on per-user storage ([startup flags](/development/comfyui-server/startup-flags)). It does not ask for a password.
+- **Partner Nodes need a local address to sign in.** Signing in to a Comfy account works only when ComfyUI is opened at `127.0.0.1` or `localhost` (see [Network requirements](/interface/user#network-requirements)). Through a tunnel or proxy address, sign in with an API key instead.
+- **A URL that anyone can open is a credential.** Whoever has it gets in. This includes a Quick Tunnel, ngrok or Funnel URL without extra rules. Send it only to the person you mean.
+
+## Choose an option
+
+If the other person can install software, SSH port forwarding and Tailscale Serve keep ComfyUI off the public internet. If they only have a browser, pick an option that limits access to people you choose: Cloudflare Tunnel with Cloudflare Access, a Quick Tunnel with `--allowed-mail`, ngrok with a Traffic Policy sign-in rule, a reverse proxy with a password, or a qURL invitation.
+
+| Option | What you set up | What the other person needs | Who can open it |
+| --- | --- | --- | --- |
+| [Cloudflare Quick Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/) | `cloudflared tunnel --url http://localhost:8188`. You do not need a Cloudflare account or domain. You get a temporary `trycloudflare.com` URL. Cloudflare says Quick Tunnels are for testing and development. | A browser. With `--allowed-mail`, they also need an email address that gets a one-time PIN. They do not need a Cloudflare account. | Anyone with the URL, or, with `--allowed-mail` (cloudflared 2026.9.2 or later), only the email addresses you allow |
+| [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/setup/) | A Cloudflare account, a domain on Cloudflare, and `cloudflared` running on your computer. You map a public hostname to `http://localhost:8188`. | A browser | Anyone who has the hostname. You can add [Cloudflare Access](https://developers.cloudflare.com/tunnel/) to require sign-in. |
+| [ngrok](https://ngrok.com/docs/getting-started/) | An ngrok account: `ngrok config add-authtoken <token>`, then `ngrok http 8188` | A browser. On the free plan, ngrok shows a warning page before HTML pages. Paid plans remove it. | Anyone with the URL, unless you add sign-in rules with ngrok's Traffic Policy |
+| [qURL](https://layerv.ai/guides/share-localhost-with-temporary-access-link/?utm_source=github&utm_medium=oss-docs&utm_campaign=oss-guest-docs&utm_content=comfy-org-docs) | The `qurl` CLI (4.0.0 or later). No account is needed to publish. See [Invite one person with qURL](#invite-one-person-with-qurl). | A browser and the invited email address. They click the invitation and confirm their email. They install nothing and need no account. | Only the people you invite by email |
+| Reverse proxy with a password | A web server such as [Caddy](https://caddyserver.com/docs/caddyfile/directives/basic_auth) or [nginx](https://nginx.org/en/docs/http/ngx_http_auth_basic_module.html) on your computer that asks for a username and password and forwards to `http://127.0.0.1:8188`. Others still need a way to reach the proxy, such as a public address with HTTPS or one of the tunnels in this table. | A browser and the password | People who have the password |
+| [SSH port forwarding](https://man7.org/linux/man-pages/man1/ssh.1.html) | An SSH server on the ComfyUI computer that they can reach, and an account for them | An SSH client. They run `ssh -L 8188:127.0.0.1:8188 <user>@<your-computer>`, then open `http://127.0.0.1:8188` on their own computer. | People with an SSH login to your computer. They can also run commands on it. |
+| [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) | Tailscale on your computer, with Funnel enabled for your tailnet: `tailscale funnel 8188` | A browser. They do not need Tailscale. | Anyone on the internet who has the URL |
+| [Tailscale Serve](https://tailscale.com/kb/1312/serve) | Tailscale on your computer: `tailscale serve 8188` | A device on your tailnet | Devices in your tailnet, subject to its access rules |
+
+### Invite one person with qURL
+
+```bash
+qurl publish http://127.0.0.1:8188 --name "ComfyUI" --access invite_only
+qurl access invite <CRID> --email guest@example.com
+```
+
+`qurl publish` prints the CRID that you pass to `qurl access invite`. The `--name` value is public: the person you invite sees it on the link page. To take it offline, run `qurl stop <CRID>`. To retire it so its links stop working, run `qurl delete <CRID> --yes`.
+
+## If the page loads but Workflows fail with 403
+
+ComfyUI refuses a request when its `Host` header is a local address such as `localhost` or `127.0.0.1` but the browser's `Origin` is a different site. The ComfyUI console then logs `request with non matching host and origin ... returning 403`. This happens when a tunnel or proxy rewrites the `Host` header to the local address, for example cloudflared's `httpHostHeader` origin setting set to `localhost`. Keep the original `Host` header instead. Caddy's `reverse_proxy` keeps it by default. nginx sends `$proxy_host` by default, so set `proxy_set_header Host $host;` in its `location` block.
+
+A proxy also has to pass WebSocket connections to [`/ws`](/development/comfyui-server/comms_routes), which ComfyUI uses for real-time updates. In nginx, see [WebSocket proxying](https://nginx.org/en/docs/http/websocket.html).
